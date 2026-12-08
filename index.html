@@ -1,0 +1,234 @@
+
+<!index.htm1 html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>واصل - Wasel</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:Arial;background:#edf2f5;color:#172b2b}
+header{background:#087e70;color:white;padding:18px;text-align:center}
+header h2{margin:0}
+main{max-width:500px;margin:20px auto;padding:15px}
+.panel{background:white;padding:18px;border-radius:14px;margin-bottom:15px;box-shadow:0 2px 10px #0001}
+input,button{width:100%;padding:13px;margin:7px 0;border-radius:9px;font-size:16px}
+input{border:1px solid #ccd5d5}
+button{border:0;background:#087e70;color:white;font-weight:bold}
+button.secondary{background:#e5eeee;color:#087e70}
+.hidden{display:none}
+#messages{height:310px;overflow:auto;background:#f4f7f7;padding:10px;border-radius:10px}
+.msg{background:#d9f5e9;padding:10px;margin:7px 0;border-radius:10px;max-width:85%;overflow-wrap:anywhere}
+.msg.mine{background:#dce9ff;margin-right:auto}
+small{color:#647575}
+#status{font-size:14px;color:#a33;min-height:20px}
+</style>
+</head>
+<body>
+<header>
+<h2>واصل 💬</h2>
+<div>تواصل بسهولة</div>
+</header>
+
+<main>
+<div id="auth" class="panel">
+<h3>أهلاً بك في واصل</h3>
+<input id="name" placeholder="اسمك" />
+<input id="email" type="email" placeholder="البريد الإلكتروني" />
+<input id="password" type="password" placeholder="كلمة المرور" />
+<button id="signup">إنشاء حساب جديد</button>
+<button id="login" class="secondary">تسجيل الدخول</button>
+<div id="status"></div>
+</div>
+
+<div id="app" class="hidden">
+<div class="panel">
+<div>أهلاً، <b id="myName"></b></div>
+<button id="logout" class="secondary">تسجيل الخروج</button>
+</div>
+
+<div class="panel" id="searchPanel">
+<h3>ابدأ محادثة</h3>
+<input id="searchEmail" type="email" placeholder="اكتب بريد المستخدم بالكامل" />
+<button id="searchBtn">بحث عن مستخدم</button>
+<div id="searchResult"></div>
+</div>
+
+<div class="panel">
+<h3 id="chatTitle">المحادثة</h3>
+<div id="messages">اختر مستخدماً لبدء المحادثة</div>
+<form id="sendForm">
+<input id="messageInput" placeholder="اكتب رسالتك..." autocomplete="off" />
+<button type="submit">إرسال</button>
+</form>
+</div>
+</div>
+</main>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
+import {
+ getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword,
+ onAuthStateChanged, signOut
+} from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
+import {
+ getFirestore, doc, setDoc, getDoc, collection, query, where,
+ getDocs, addDoc, onSnapshot, serverTimestamp, updateDoc
+} from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
+
+const firebaseConfig = {
+ apiKey: "AIzaSyDtSK27SIub8h94FAJ1MBl_xqEmYfqgHkE",
+ authDomain: "wasel-18998.firebaseapp.com",
+ projectId: "wasel-18998",
+ storageBucket: "wasel-18998.firebasestorage.app",
+ messagingSenderId: "628080721989",
+ appId: "1:628080721989:web:514b73d394c6422020232c",
+ measurementId: "G-LEGFJ0XT11"
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+
+const $ = id => document.getElementById(id);
+let currentUser = null;
+let activeChat = null;
+let stopMessages = null;
+
+function status(message){ $("status").textContent = message; }
+
+$("signup").onclick = async () => {
+ try {
+  const name = $("name").value.trim();
+  const email = $("email").value.trim().toLowerCase();
+  const password = $("password").value;
+  if(!name) return status("اكتب اسمك أولاً");
+  const result = await createUserWithEmailAndPassword(auth,email,password);
+  await setDoc(doc(db,"users",result.user.uid),{
+   name,email,createdAt:serverTimestamp()
+  });
+  status("تم إنشاء الحساب");
+ } catch(e){status("خطأ: "+e.message);}
+};
+
+$("login").onclick = async () => {
+ try {
+  await signInWithEmailAndPassword(
+   auth,
+   $("email").value.trim().toLowerCase(),
+   $("password").value
+  );
+  status("");
+ } catch(e){status("خطأ: "+e.message);}
+};
+
+$("logout").onclick = () => signOut(auth);
+
+onAuthStateChanged(auth, async user => {
+ currentUser = user;
+ if(user){
+  $("auth").classList.add("hidden");
+  $("app").classList.remove("hidden");
+  const profile = await getDoc(doc(db,"users",user.uid));
+  $("myName").textContent = profile.exists() ? profile.data().name : user.email;
+ } else {
+  $("auth").classList.remove("hidden");
+  $("app").classList.add("hidden");
+  if(stopMessages) stopMessages();
+  activeChat = null;
+ }
+});
+
+$("searchBtn").onclick = async () => {
+ try {
+  const email = $("searchEmail").value.trim().toLowerCase();
+  if(!email) return;
+  if(email === currentUser.email.toLowerCase()){
+   $("searchResult").textContent = "لا يمكنك بدء محادثة مع نفسك";
+   return;
+  }
+  const q = query(collection(db,"users"),where("email","==",email));
+  const result = await getDocs(q);
+  if(result.empty){
+   $("searchResult").textContent = "لم نعثر على مستخدم بهذا البريد";
+   return;
+  }
+  const found = result.docs[0];
+  const other = {uid:found.id,...found.data()};
+  const button = document.createElement("button");
+  button.textContent = "محادثة مع " + other.name;
+  button.onclick = () => openChat(other);
+  $("searchResult").replaceChildren(button);
+ } catch(e){
+  $("searchResult").textContent = "حدث خطأ: "+e.message;
+ }
+};
+
+async function openChat(other){
+ try {
+  const ids = [currentUser.uid,other.uid].sort();
+  const chatId = ids.join("_");
+  const chatRef = doc(db,"conversations",chatId);
+  const chatSnap = await getDoc(chatRef);
+
+  if(!chatSnap.exists()){
+   await setDoc(chatRef,{
+    participants:ids,
+    createdAt:serverTimestamp(),
+    updatedAt:serverTimestamp()
+   });
+  }
+
+  activeChat = chatId;
+  $("chatTitle").textContent = "محادثة مع " + other.name;
+  $("messages").textContent = "تحميل الرسائل...";
+
+  if(stopMessages) stopMessages();
+
+  const messagesQuery = query(
+   collection(db,"conversations",chatId,"messages")
+  );
+
+  stopMessages = onSnapshot(messagesQuery,snapshot=>{
+   $("messages").replaceChildren();
+   const items = snapshot.docs
+    .map(d=>({id:d.id,...d.data()}))
+    .sort((a,b)=>(a.createdAt?.toMillis?.()||0)-(b.createdAt?.toMillis?.()||0));
+
+   items.forEach(m=>{
+    const div = document.createElement("div");
+    div.className = "msg" + (m.senderId===currentUser.uid ? " mine":"");
+    div.textContent = m.text;
+    $("messages").appendChild(div);
+   });
+   $("messages").scrollTop = $("messages").scrollHeight;
+  },error=>{
+   $("messages").textContent = "تعذر تحميل الرسائل: "+error.message;
+  });
+ } catch(e){
+  $("messages").textContent = "خطأ: "+e.message;
+ }
+}
+
+$("sendForm").onsubmit = async event => {
+ event.preventDefault();
+ const text = $("messageInput").value.trim();
+ if(!text || !activeChat) return;
+
+ $("messageInput").value = "";
+ try {
+  await addDoc(collection(db,"conversations",activeChat,"messages"),{
+   text,
+   senderId:currentUser.uid,
+   createdAt:serverTimestamp()
+  });
+  await updateDoc(doc(db,"conversations",activeChat),{
+   updatedAt:serverTimestamp()
+  });
+ } catch(e){
+  $("messages").textContent = "لم تُرسل الرسالة: "+e.message;
+ }
+};
+</script>
+</body>
+</html>
